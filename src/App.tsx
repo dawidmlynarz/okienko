@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
+import { useEffect } from 'react'
 import { AppFrame } from './apps/AppFrame'
 import { appById } from './apps/registry'
 import { TopBar } from './components/TopBar'
@@ -8,6 +9,7 @@ import { Login, ParentButton } from './screens/Login'
 import { ParentDialog } from './screens/Parent'
 import { Setup } from './screens/Setup'
 import { useDomek } from './store/useDomek'
+import { loadWilga } from './lib/wilga'
 
 export default function App() {
   const screen = useDomek((s) => s.screen)
@@ -15,6 +17,11 @@ export default function App() {
   const wallpaper = useDomek((s) => s.settings.wallpaper)
   const app = appById(openApp)
   const signedIn = screen === 'home' || screen === 'app'
+  const engine = useDomek((s) => s.settings.engine ?? 'wilga')
+  // Start downloading the Wilga voice right away (cached after the first visit).
+  useEffect(() => {
+    if (engine === 'wilga') void loadWilga()
+  }, [engine])
 
   return (
     <div data-app="system" className="grain relative flex h-full flex-col overflow-hidden">

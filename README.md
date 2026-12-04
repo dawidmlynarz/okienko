@@ -54,7 +54,7 @@ Every push gets a preview URL on either host.
 | Games | `src/apps/<game>/`, `src/apps/shared/GameKit.tsx` | Every game shares the level picker, HUD and star result from `GameKit`. A game is its levels plus one `Round` component. |
 | Game content | `src/content/*.json` | Levels, words, speeds and hint timing for each game. Tune without code. |
 | Smoczek | `src/components/Smoczek.tsx`, `src/styles/smoczek.css` | PoC drawing. His eyes follow the mouse. Each body part is a layer with a fixed class name; one class per pose (`idle`, `happy`, `cheer`, `thinking`, plus `talking`). The final art replaces the shapes and keeps the class names. |
-| Voice | `src/lib/speak.ts` | One `speak()` on Web Speech. Ranks installed Polish voices (Premium/Enhanced on macOS, Google polski in Chrome) and speaks sentence by sentence for natural pauses. Swap for recorded lines later. |
+| Voice | `src/lib/speak.ts`, `src/lib/wilga.ts` | One `speak()`, two engines. Default is [Wilga](https://huggingface.co/lion-ai/wilga) (CC BY-NC 4.0, non-commercial only), a 24 MB Polish TTS model that runs in the browser on ONNX Runtime Web, loaded from Hugging Face and cached after the first visit; voice and pitch are in the parent panel. While it downloads, or if it can't run, the browser's Web Speech voices speak instead (ranked: Premium/Enhanced on macOS, Google polski in Chrome). Both speak sentence by sentence. |
 | Sound | `src/lib/sound.ts` | Small synthesised kit (Web Audio), no audio files. |
 | Pictures | `src/assets/pictures.ts` | Fluent Emoji Flat (MIT, Microsoft), extracted by `scripts/extract-pictures.mjs`. |
 

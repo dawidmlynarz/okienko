@@ -1,9 +1,10 @@
 import { DownloadSimple, UploadSimple, X } from '@phosphor-icons/react'
 import { AnimatePresence, motion } from 'motion/react'
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Button, IconButton } from '../components/Button'
 import { pl } from '../i18n/pl'
 import { polishVoices, speak, voiceQuality } from '../lib/speak'
+import { WILGA_DEFAULT_VOICE, WILGA_VOICES, loadWilga, onWilgaStatus, wilgaStatus } from '../lib/wilga'
 import { backupFile, useDomek } from '../store/useDomek'
 import { FRIEND } from '../companion/species'
 import { NATURAL } from '../components/Smoczek'
@@ -92,6 +93,17 @@ function Gate({ onPass }: { onPass: () => void }) {
   )
 }
 
+/** Download state of the Wilga voice, for the parent. */
+function WilgaState() {
+  const st = useSyncExternalStore(onWilgaStatus, () => {
+    const { status, progress } = wilgaStatus()
+    return status === 'loading' ? `loading:${Math.round(progress * 100)}` : status
+  })
+  const text =
+    st === 'ready' ? pl.setup.wilgaReady : st === 'failed' ? pl.setup.wilgaFailed : st.startsWith('loading') ? pl.setup.wilgaLoading(Number(st.split(':')[1])) : ''
+  return text ? <span className="text-base text-muted" aria-live="polite">{text}</span> : null
+}
+
 function Panel() {
   const { profile, settings, updateProfile, setPin, setSettings, resetAll, setParentOpen } = useDomek()
   const [pinMsg, setPinMsg] = useState(false)
@@ -113,7 +125,58 @@ function Panel() {
       </div>
       <div className="flex flex-col gap-3">
         <span className="font-display text-lg font-semibold">{pl.setup.voice}</span>
-        {voices.length ? (
+        <div className="flex gap-2" role="radiogroup" aria-label={pl.setup.voiceEngine}>
+          {(['wilga', 'browser'] as const).map((k) => {
+            const on = (settings.engine ?? 'wilga') === k
+            return (
+              <button
+                key={k}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                onClick={() => {
+                  setSettings({ engine: k })
+                  if (k === 'wilga') void loadWilga()
+                }}
+                className={`pressable h-12 rounded-full px-5 text-lg font-semibold ${on ? 'bg-sky-700 text-white' : 'bg-surface text-ink shadow-[inset_0_0_0_2px_var(--color-ink-200)]'}`}
+              >
+                {pl.setup.voiceEngines[k]}
+              </button>
+            )
+          })}
+        </div>
+        {(settings.engine ?? 'wilga') === 'wilga' ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <select
+              value={settings.wilgaVoice ?? WILGA_DEFAULT_VOICE}
+              onChange={(e) => setSettings({ wilgaVoice: e.target.value })}
+              className="h-14 rounded-md border-2 border-ink-200 bg-surface px-3 text-lg"
+              aria-label={pl.setup.voice}
+            >
+              {WILGA_VOICES.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.label}
+                </option>
+              ))}
+            </select>
+            <label className="flex items-center gap-2 text-lg">
+              {pl.setup.voicePitch}
+              <input
+                type="range"
+                min={-0.12}
+                max={0.35}
+                step={0.01}
+                value={settings.wilgaPitch ?? 0.12}
+                onChange={(e) => setSettings({ wilgaPitch: Number(e.target.value) })}
+                className="w-40 accent-sky-700"
+              />
+            </label>
+            <Button variant="plain" onClick={() => speak(`Cześć ${profile.childName}! Jestem Smoczek.`, { force: true })}>
+              {pl.setup.voiceTest}
+            </Button>
+            <WilgaState />
+          </div>
+        ) : voices.length ? (
           <div className="flex items-center gap-3">
             <select
               value={settings.voiceName ?? ''}
@@ -130,15 +193,15 @@ function Panel() {
             <Button variant="plain" onClick={() => speak(`Cześć ${profile.childName}! Jestem Smoczek.`, { force: true })}>
               {pl.setup.voiceTest}
             </Button>
-            <label className="flex items-center gap-2 text-lg">
-              <input type="checkbox" className="size-6 accent-sky-700" checked={settings.voice} onChange={(e) => setSettings({ voice: e.target.checked })} />
-              Smoczek mówi na głos
-            </label>
           </div>
         ) : (
           <p className="text-lg text-muted">{pl.setup.voiceNone}</p>
         )}
-        <p className="max-w-2xl text-base text-muted">{pl.setup.voiceTip}</p>
+        <label className="flex items-center gap-2 text-lg">
+          <input type="checkbox" className="size-6 accent-sky-700" checked={settings.voice} onChange={(e) => setSettings({ voice: e.target.checked })} />
+          Smoczek mówi na głos
+        </label>
+        <p className="max-w-2xl text-base text-muted">{(settings.engine ?? 'wilga') === 'wilga' ? pl.setup.wilgaTip : pl.setup.voiceTip}</p>
       </div>
       <div className="flex flex-col gap-3">
         <span className="font-display text-lg font-semibold">{pl.setup.keyboard}</span>

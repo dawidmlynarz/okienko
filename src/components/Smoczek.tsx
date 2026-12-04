@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, type CSSProperties, type ReactNode } from 'react'
 import { duration, mouthPath, SHAPES, shapeAt, timeline, wordAt, type Key } from '../companion/lipsync'
 import { onSpeech } from '../lib/speak'
+import { wilgaReady } from '../lib/wilga'
 import { FRIEND, type Species } from '../companion/species'
 import { useDomek, type CompanionColor } from '../store/useDomek'
 import { BEAN, BodyClip, OutfitLayer } from '../wardrobe/GadgetArt'
@@ -124,7 +125,8 @@ function useLipSync(svg: React.RefObject<SVGSVGElement | null>, active: boolean,
       if (heard) return
       phrase = { text: BABBLE, rate: 1 }
       play(BABBLE, 1)
-    }, 300)
+      // Wilga needs a moment to make the first sentence; don't babble before its sound starts.
+    }, wilgaReady() && useDomek.getState().settings.voice && useDomek.getState().settings.sound ? 1500 : 300)
     let raf = 0
     let last = performance.now()
     const tick = (now: number) => {
