@@ -40,6 +40,11 @@ export interface Settings {
   sound: boolean
   voice: boolean
   voiceName: string | null
+  /** 'wilga' (default): the Wilga voice model in the browser. 'browser': the system's own voices. */
+  engine?: 'wilga' | 'browser'
+  /** Which Wilga voice, and how much higher than its natural pitch (about 0.058 per semitone). */
+  wilgaVoice?: string
+  wilgaPitch?: number
   wallpaper: Wallpaper
   /** Which keyboard to draw. 'auto' guesses from the browser. */
   keyboard?: 'auto' | 'mac' | 'win'

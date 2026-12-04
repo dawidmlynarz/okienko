@@ -1,8 +1,11 @@
 import { useDomek } from '../store/useDomek'
+import { duration, timeline } from '../companion/lipsync'
+import { WILGA_DEFAULT_VOICE, audioContext, loadWilga, synth, wilgaReady } from './wilga'
 
 /**
- * Smoczek's voice. One function, so a better voice (recorded lines, a cloud TTS)
- * can replace the browser's Web Speech voices later without touching callers.
+ * Smoczek's voice. One function for every caller. Two engines behind it:
+ * - Wilga (default): a small Polish TTS model running in the browser (see wilga.ts).
+ * - The browser's own Web Speech voices: used when Wilga is switched off, still downloading, or cannot run.
  */
 
 let voices: SpeechSynthesisVoice[] = []
@@ -91,18 +94,79 @@ export interface SpeakOptions {
   onEnd?: () => void
 }
 
+/** Which engine speaks this time: Wilga once it has loaded, otherwise the browser. */
+function wilgaOn(): boolean {
+  const { settings } = useDomek.getState()
+  if ((settings.engine ?? 'wilga') !== 'wilga') return false
+  if (wilgaReady()) return true
+  void loadWilga()
+  return false
+}
+
+/** Bumped on every interrupt, so a Wilga line still being synthesised knows it was cancelled. */
+let generation = 0
+let wilgaPlaying: AudioBufferSourceNode | null = null
+let wilgaBusy = false
+
 export function speak(text: string, opts: SpeakOptions = {}) {
   const { settings } = useDomek.getState()
-  if (typeof speechSynthesis === 'undefined' || (!opts.force && (!settings.voice || !settings.sound))) {
+  const browser = typeof speechSynthesis !== 'undefined'
+  if (!opts.force && (!settings.voice || !settings.sound)) {
     opts.onEnd?.()
     return
   }
-  if (opts.interrupt !== false) {
-    speechSynthesis.cancel()
-    emit({ type: 'end' })
-  }
+  if (opts.interrupt !== false) stopSpeaking()
   const parts = phrases(text)
   if (!parts.length) return opts.onEnd?.()
+  if (wilgaOn()) return speakWilga(parts, opts)
+  if (!browser) return opts.onEnd?.()
+  speakBrowser(parts, opts)
+}
+
+/**
+ * Wilga: synthesise each phrase, play it, and synthesise the next one while this one plays.
+ * The mouth gets each phrase with a rate fitted to the real audio length, so it ends with the sound.
+ */
+function speakWilga(parts: string[], opts: SpeakOptions) {
+  const { settings } = useDomek.getState()
+  const tuning = { voice: settings.wilgaVoice ?? WILGA_DEFAULT_VOICE, speed: 0.95, pitchShift: settings.wilgaPitch ?? 0.12 }
+  const gen = generation
+  const ac = audioContext()
+  wilgaBusy = true
+  const finish = () => {
+    if (gen !== generation) return
+    wilgaBusy = false
+    wilgaPlaying = null
+    emit({ type: 'end' })
+    opts.onEnd?.()
+  }
+  const synths = parts.map(() => null as Promise<AudioBuffer | null> | null)
+  const get = (i: number) => (synths[i] ??= synth(parts[i], tuning).catch(() => null))
+  const play = async (i: number) => {
+    if (gen !== generation) return
+    if (i >= parts.length || !ac) return finish()
+    const buf = await get(i)
+    if (gen !== generation) return
+    if (i + 1 < parts.length) void get(i + 1)
+    if (!buf) return play(i + 1)
+    const src = ac.createBufferSource()
+    src.buffer = buf
+    src.connect(ac.destination)
+    wilgaPlaying = src
+    const ms = buf.duration * 1000
+    const guess = duration(timeline(parts[i], 1))
+    emit({ type: 'phrase', text: parts[i], rate: ms > 0 ? Math.min(2, Math.max(0.5, guess / ms)) : 1 })
+    src.onended = () => {
+      if (gen !== generation) return
+      if (i + 1 < parts.length) emit({ type: 'pause' })
+      void play(i + 1)
+    }
+    src.start()
+  }
+  void play(0)
+}
+
+function speakBrowser(parts: string[], opts: SpeakOptions) {
   const v = pickVoice()
   // Premium / natural voices sound best at their own pace; basic ones a touch slower and brighter.
   const natural = v ? voiceScore(v) >= 35 : false
@@ -133,7 +197,24 @@ export function speak(text: string, opts: SpeakOptions = {}) {
   })
 }
 
+/** Is a friend talking (or about to) right now, on either engine? */
+export function isSpeaking(): boolean {
+  if (wilgaBusy) return true
+  return typeof speechSynthesis !== 'undefined' && (speechSynthesis.speaking || speechSynthesis.pending)
+}
+
 export function stopSpeaking() {
+  generation++
+  wilgaBusy = false
+  if (wilgaPlaying) {
+    wilgaPlaying.onended = null
+    try {
+      wilgaPlaying.stop()
+    } catch {
+      // already stopped
+    }
+    wilgaPlaying = null
+  }
   if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel()
   emit({ type: 'end' })
 }
@@ -164,7 +245,7 @@ export function afterTalk(fn: () => void, minMs: number): () => void {
   let id = 0
   const tick = () => {
     const t = performance.now() - start
-    const talking = typeof speechSynthesis !== 'undefined' && (speechSynthesis.speaking || speechSynthesis.pending)
+    const talking = isSpeaking()
     if (t >= min && (!talking || t >= min + 6000)) return fn()
     id = window.setTimeout(tick, t < min ? min - t : 120)
   }

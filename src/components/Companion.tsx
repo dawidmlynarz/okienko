@@ -28,7 +28,7 @@ export function useTalk(line: string | null | undefined, key?: string | number) 
     setTalking(true)
     speak(t, { onEnd: () => setTalking(false) })
     // Safety net: some voices never fire onend.
-    window.setTimeout(() => setTalking(false), Math.min(12000, 600 + t.length * 70))
+    window.setTimeout(() => setTalking(false), Math.min(15000, 900 + t.length * 85))
   }
   useEffect(() => {
     if (line) talk(line)
